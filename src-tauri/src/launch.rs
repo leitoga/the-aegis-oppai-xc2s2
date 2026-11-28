@@ -185,8 +185,15 @@ fn write_controls(pkg: &Path, o: &Options) {
     // undo what v0.1.6's test build wrote: the overlay switch in nxrt.ini has no effect for XC2
     let ini = pkg.join("nxrt.ini");
     if let Ok(t) = fs::read_to_string(&ini) {
-        if t.contains("overlay = 1") {
-            let _ = fs::write(&ini, set_ini(&t, "gfx", "overlay", "0"));
+        let mut n = if t.contains("overlay = 1") { set_ini(&t, "gfx", "overlay", "0") } else { t.clone() };
+        // v0.3.0's party voice subtitles; their language is also the 3D navigation's (the runtime defaults to Chinese)
+        let density = match o.DENSIDAD.as_str() { "full" | "minimal" => o.DENSIDAD.as_str(), _ => "balanced" };
+        let lang = match o.VOZ.as_str() { "ja" | "zh_hans" | "zh_hant" => o.VOZ.as_str(), _ => "en" };
+        n = set_ini(&n, "xc2", "voice_subtitles", if o.SUBTITULOS == "0" { "0" } else { "1" });
+        n = set_ini(&n, "xc2", "voice_density", density);
+        n = set_ini(&n, "xc2", "voice_lang", lang);
+        if n != t {
+            let _ = fs::write(&ini, n);
         }
     }
 }

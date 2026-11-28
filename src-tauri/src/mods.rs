@@ -458,7 +458,7 @@ fn stamp(pkg: &Path, root: &Path) -> Option<String> {
         p.metadata().map(|m| m.len()).unwrap_or(0).hash(&mut h);
         mtime(&p).hash(&mut h);
     }
-    Some(format!("v2 arh {} {} ard {} files {:016x}", arh.metadata().ok()?.len(), mtime(&arh), ad.join("bf2.ard").metadata().ok()?.len(), h.finish()))
+    Some(format!("v3 arh {} {} ard {} files {:016x}", arh.metadata().ok()?.len(), mtime(&arh), ad.join("bf2.ard").metadata().ok()?.len(), h.finish()))
 }
 
 /// Builds the mod's archive records (see the module comment).
@@ -494,6 +494,8 @@ pub fn prepare(pkg: &Path, name: &str) -> Result<Prepared, String> {
             rep.skipped.push(rel);
             continue;
         };
+        // every record starts on a multiple of 16, like the archive's own (raw .wismt streams are read in place)
+        tail.resize(tail.len() + ((16 - (ard_size + tail.len() as u64) % 16) % 16) as usize, 0);
         let new_off = ard_size + tail.len() as u64;
         if ents.iter().all(|e| e.flags == 0 && e.unc == 0) {
             // stored raw: the bytes themselves go after the archive
@@ -528,6 +530,8 @@ pub fn prepare(pkg: &Path, name: &str) -> Result<Prepared, String> {
         rep.appended += 1;
     }
     if !tail.is_empty() {
+        // a length in sixteens keeps the next mod's tail (placed right after this one by the runtime) aligned too
+        tail.resize(tail.len().div_ceil(16) * 16, 0);
         fs::write(out_dir.join("append.bin"), &tail).map_err(|e| e.to_string())?;
         fs::write(root.join("bf2.arh"), &arh).map_err(|e| e.to_string())?;
     }
@@ -583,6 +587,15 @@ mod tests {
         let rec = bytes(e.offset, 0x30 + e.comp as usize);
         assert_eq!(&rec[..4], b"xbc1");
         unz(&rec[0x30..])
+    }
+
+    /// Prepares one installed mod in place: XC2_PKG=<pkg> XC2_PREPARE=<mod name>.
+    #[test]
+    #[ignore]
+    fn prepare_installed() {
+        let (Ok(pkg), Ok(name)) = (std::env::var("XC2_PKG"), std::env::var("XC2_PREPARE")) else { return };
+        let r = prepare(Path::new(&pkg), &name).unwrap();
+        eprintln!("appended {} loose {} skipped {:?}", r.appended, r.loose, r.skipped);
     }
 
     /// On a real install: XC2_PKG=<pkg> XC2_MOD=<a mod folder>. The mod's files are copied to a scratch package,

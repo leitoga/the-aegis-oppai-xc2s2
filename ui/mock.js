@@ -32,6 +32,8 @@ export async function mockInvoke(cmd, a = {}) {
     case 'restore_backup': return I + '/pkg/save/account/x.respaldo-1';
     case 'mods_list': return [{ name: 'Mythra traje nuevo (Torna)', enabled: true, files: 3, size: 8759744, romfs: true, code: false, cheats: false, prepared: true, skipped: [] }, { name: 'New Style Pyra y Mythra', enabled: false, files: 0, size: 0, romfs: false, code: false, cheats: false, prepared: false, skipped: [] }];
     case 'mod_add': return { name: 'Mod nuevo', prepared: { records: 2, appended: 1, loose: 0, skipped: [] } };
+    case 'voice_packs': return ['zh_hans_community'];
+    case 'voice_import': return ['subs_en'];
     case 'read_options': return { ...opts };
     case 'write_options': Object.assign(opts, a.options); return null;
     case 'set_config': Object.assign(config, a.patch); return null;

@@ -352,6 +352,29 @@ fn clear_partial_extraction(ctx: &Ctx, pkg: &Path, source: &Path) {
     let _ = fs::remove_dir_all(&exefs);
 }
 
+/// The setup engine stopped at the shaders step only because the headless prefill did not finish, with shaders in the cache.
+fn prefill_only_failure(pkg: &Path) -> bool {
+    let Ok(t) = fs::read_to_string(pkg.join("setup/status.json")) else { return false };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&t) else { return false };
+    let steps = v["steps"].as_array().cloned().unwrap_or_default();
+    let shaders_failed = steps.iter().any(|s| s["name"] == "shaders" && s["state"] == "failed" && s["note"].as_str().is_some_and(|n| n.contains("headless prefill")));
+    let others_ok = steps.iter().filter(|s| s["name"] != "shaders").all(|s| s["state"] == "done");
+    let cached = fs::read_dir(pkg.join("shader_cache/spirv")).map(|d| d.take(10).count() >= 10).unwrap_or(false);
+    shaders_failed && others_ok && cached
+}
+
+/// The "finished" mark the engine writes at its last step (the game is ready to play).
+fn mark_finished(pkg: &Path) -> Result<(), String> {
+    let path = pkg.join("setup_state.tsv");
+    let t = fs::read_to_string(&path).unwrap_or_else(|_| "mprs_setup_state\t1\n".into());
+    if t.lines().any(|l| l.starts_with("meta\tfinished")) {
+        return Ok(());
+    }
+    let mut n = t.trim_end().to_string();
+    n.push_str("\nmeta\tfinished\t1\n");
+    fs::write(&path, n).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 fn has_fma() -> bool {
     fs::read_to_string("/proc/cpuinfo").map(|t| t.lines().any(|l| l.starts_with("flags") && l.split_whitespace().any(|f| f == "fma"))).unwrap_or(true)
 }
@@ -644,7 +667,17 @@ fn run_inner(ctx: &Ctx, req: &Request, inst: &Path) -> Result<(), String> {
 
     // 6. shaders, nxrt.ini, launch.env
     ctx.set("shaders", -1.0, "");
-    engine(ctx, req, inst, &engine_source, "shaders", "lift,link")?;
+    if let Err(e) = engine(ctx, req, inst, &engine_source, "shaders", "lift,link") {
+        // the shader cache is translated before the headless prefill; a prefill that stops (v0.3.0's first start keeps the
+        // window black for 20-30 s while the driver builds its compute shaders, and the freeze watchdog ends the run) only
+        // misses blocks no file holds, so the setup goes on and the game plays
+        if prefill_only_failure(&pkg) {
+            ctx.log(format!("aviso: la prueba sin ventana no terminó ({e}); la caché de shaders está traducida, se sigue"));
+            mark_finished(&pkg)?;
+        } else {
+            return Err(e);
+        }
+    }
     native_links(&|l| ctx.log(l), &pkg, &input, &inst.join("dump/dlc"));
 
     // 7. done

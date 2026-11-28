@@ -696,6 +696,57 @@ async fn mod_prepare(path: String, name: String) -> Result<mods::Prepared, Strin
     mods::prepare(&instance::pkg(&known(&c, &path)?), &name)
 }
 
+// ---- party voice subtitles (v0.3.0+): plain-JSON packs in pkg/voice_subtitles, made by the community ----
+
+fn voice_dir(path: &str) -> Result<PathBuf, String> {
+    let c = load();
+    Ok(instance::pkg(&known(&c, path)?).join("voice_subtitles"))
+}
+
+/// A pack is kept only if it is JSON; only its file name is used (nothing outside the folder is written).
+fn keep_voice_json(dst: &Path, name: &str, bytes: &[u8]) -> Result<Option<String>, String> {
+    let file = Path::new(name).file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+    if !file.to_lowercase().ends_with(".json") || serde_json::from_slice::<serde_json::Value>(bytes).is_err() {
+        return Ok(None);
+    }
+    fs::create_dir_all(dst).map_err(|e| e.to_string())?;
+    fs::write(dst.join(&file), bytes).map_err(|e| format!("{file}: {e}"))?;
+    Ok(Some(file.trim_end_matches(".json").trim_end_matches(".JSON").to_string()))
+}
+
+#[tauri::command]
+async fn voice_import(path: String, from: String) -> Result<Vec<String>, String> {
+    let dst = voice_dir(&path)?;
+    let src = Path::new(&from);
+    let mut got = Vec::new();
+    if src.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
+        let f = fs::File::open(src).map_err(|e| e.to_string())?;
+        let mut z = zip::ZipArchive::new(f).map_err(|e| e.to_string())?;
+        for i in 0..z.len() {
+            let mut e = z.by_index(i).map_err(|e| e.to_string())?;
+            if e.is_dir() { continue; }
+            let name = e.name().to_string();
+            let mut b = Vec::new();
+            std::io::Read::read_to_end(&mut e, &mut b).map_err(|e| e.to_string())?;
+            if let Some(n) = keep_voice_json(&dst, &name, &b)? { got.push(n); }
+        }
+    } else {
+        let b = fs::read(src).map_err(|e| e.to_string())?;
+        if let Some(n) = keep_voice_json(&dst, &from, &b)? { got.push(n); }
+    }
+    if got.is_empty() { return Err("no-voice-json".into()); }
+    Ok(got)
+}
+
+#[tauri::command]
+async fn voice_packs(path: String) -> Result<Vec<String>, String> {
+    let dst = voice_dir(&path)?;
+    let mut v: Vec<String> = fs::read_dir(&dst).map(|d| d.flatten().filter_map(|e| e.file_name().to_str().map(String::from))
+        .filter(|n| n.to_lowercase().ends_with(".json")).map(|n| n[..n.len() - 5].to_string()).collect()).unwrap_or_default();
+    v.sort();
+    Ok(v)
+}
+
 // ---- saves ----
 
 #[tauri::command]
@@ -795,6 +846,7 @@ async fn pick(app: AppHandle, kind: String, title: String, start: Option<String>
     let r = match kind.as_str() {
         "nup" => d.add_filter("NUP", &["nup"]).blocking_pick_file(),
         "zip" => d.add_filter("ZIP", &["zip"]).blocking_pick_file(),
+        "voice" => d.add_filter("ZIP / JSON", &["zip", "json"]).blocking_pick_file(),
         "image" => d.add_filter("Image", &["jpg", "jpeg", "png"]).blocking_pick_file(),
         _ => d.blocking_pick_folder(),
     };
@@ -865,7 +917,7 @@ fn main() {
             get_state, set_config, add_instance, forget_instance, set_default, instance_size, cover, set_cover, read_options,
             write_options, play, game_running, stop_game, releases, update_launcher, start_build, cancel_build, build_log,
             suggest_folder, check_source, vendor_license, install_vendor, cancel_vendor, saves, import_saves, backup_saves,
-            save_values, set_save_values, restore_backup, mods_list, mod_enable, mod_add, mod_remove, mod_prepare,
+            save_values, set_save_values, restore_backup, mods_list, mod_enable, mod_add, mod_remove, mod_prepare, voice_import, voice_packs,
             open_path, open_url, pick, hardware, install_wine, install_proton,
         ])
         .run(tauri::generate_context!())

@@ -89,6 +89,12 @@ pub struct Options {
     pub ESQUINA: String,
     /// the port's in-game menu (F1, or minus+plus on the pad): "0" / "1"
     pub MENU: String,
+    /// party voice subtitles (v0.3.0+, nxrt.ini [xc2] voice_subtitles): "0" / "1"
+    pub SUBTITULOS: String,
+    /// how many of them: full, balanced, minimal
+    pub DENSIDAD: String,
+    /// their language and the navigation's: en, ja, zh_hans, zh_hant (the port has no Spanish)
+    pub VOZ: String,
 }
 
 impl Default for Options {
@@ -106,6 +112,9 @@ impl Default for Options {
             MANDO: "auto".into(),
             ESQUINA: "top_left".into(),
             MENU: "0".into(),
+            SUBTITULOS: "1".into(),
+            DENSIDAD: "balanced".into(),
+            VOZ: "en".into(),
         }
     }
 }
@@ -129,6 +138,9 @@ pub fn read_options(inst: &Path) -> Options {
             "MANDO" => o.MANDO = v,
             "ESQUINA" => o.ESQUINA = v,
             "MENU" => o.MENU = v,
+            "SUBTITULOS" => o.SUBTITULOS = v,
+            "DENSIDAD" => o.DENSIDAD = v,
+            "VOZ" => o.VOZ = v,
             _ => {}
         }
     }
@@ -147,6 +159,7 @@ pub fn write_options(inst: &Path, o: &Options) -> Result<(), String> {
         ("MANDO", &o.MANDO),
         ("ESQUINA", &o.ESQUINA),
         ("MENU", &o.MENU),
+        ("SUBTITULOS", &o.SUBTITULOS), ("DENSIDAD", &o.DENSIDAD), ("VOZ", &o.VOZ),
     ];
     let mut text = String::new();
     for (k, v) in fields {

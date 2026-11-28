@@ -26,6 +26,7 @@ const S = {
   sizes: {},
   saves: {},
   mods: {},
+  voice: {},           // subtitle packs per instance
   covers: {},
   opts: {},
   wineDl: null,
@@ -86,6 +87,7 @@ async function refresh() {
     invoke('saves', { path: i.path }).then((s) => { S.saves[i.path] = s; render(); });
     invoke('mods_list', { path: i.path }).then((m) => { S.mods[i.path] = m; render(); }).catch(() => {});
     invoke('read_options', { path: i.path }).then((o) => { S.opts[i.path] = o; render(); });
+    invoke('voice_packs', { path: i.path }).then((v) => { S.voice[i.path] = v; render(); }).catch(() => {});
   }
   render();
 }
@@ -446,6 +448,15 @@ function gameSettings(inst) {
     body = `<div class="group">
       <div class="field"><div class="fl"><b>${t('gameLanguage')}</b></div><div class="mini-select"><select data-optsel="IDIOMA">
         ${GAME_LANGS.map((g) => `<option value="${g[0]}" ${o.IDIOMA === g[0] ? 'selected' : ''}>${gameLangName(g[0])}</option>`).join('')}</select></div></div>
+    </div>
+    <div class="group">
+      <div class="field"><div class="fl"><b>${t('voiceSubs')}</b><span>${t('voiceSubsHint')}</span></div>${sw('SUBTITULOS', o.SUBTITULOS !== '0')}</div>
+      ${o.SUBTITULOS !== '0' ? `<div class="field"><div class="fl"><b>${t('voiceDensity')}</b></div>${seg('DENSIDAD', [['full', t('densityFull')], ['balanced', t('densityBalanced')], ['minimal', t('densityMinimal')]], o.DENSIDAD || 'balanced')}</div>` : ''}
+      <div class="field"><div class="fl"><b>${t('voiceLang')}</b><span>${t('voiceLangHint')}</span></div>${seg('VOZ', [['en', 'English'], ['ja', '日本語'], ['zh_hans', '简体'], ['zh_hant', '繁體']], o.VOZ || 'en')}</div>
+      <div class="field"><div class="fl"><b>${t('voicePacks')}</b><span>${(S.voice[inst.path] || []).length ? esc(S.voice[inst.path].join(' · ')) : t('voicePacksNone')}</span></div><button class="btn sm accent-outline" data-sact="voice">${icon('download')}${t('voiceImport')}</button></div>
+    </div>
+    <div class="group">
+      <div class="field"><div class="fl"><b>${t('hotkeysTitle')}</b><span>${t('hotkeysBody')}</span></div></div>
     </div>`;
   }
   return `<section class="game-settings">
@@ -511,6 +522,7 @@ document.addEventListener('click', (ev) => {
   const tab = ev.target.closest('[data-gtab]');
   if (tab) { gameTab = tab.dataset.gtab; render(); return; }
   if (ev.target.closest('[data-sact=rescan]')) { invoke('hardware').then((h) => { S.hw = h; render(); }); return; }
+  if (ev.target.closest('[data-sact=voice]')) { importVoice(); return; }
   const b = ev.target.closest('#view [data-opt]');
   if (b) setOpt(b.dataset.opt, b.dataset.v);
 });
@@ -519,6 +531,21 @@ document.addEventListener('change', (ev) => {
   const s = ev.target.closest('#view [data-optsel], #view [data-range]');
   if (s) setOpt(s.dataset.optsel || s.dataset.range, String(s.value));
 });
+
+// community party-voice subtitle packs (.zip or .json) for the port's v0.3.0 subtitles
+async function importVoice() {
+  const inst = current();
+  if (!inst) return;
+  const from = await invoke('pick', { kind: 'voice', title: t('voiceImport') });
+  if (!from) return;
+  try { const got = await invoke('voice_import', { path: inst.path, from }); toast(t('voiceImported', { n: got.length })); }
+  catch (e) { toast(String(e).includes('no-voice-json') ? t('voiceNoJson') : err(e), true); }
+  loadVoice(inst);
+}
+async function loadVoice(inst) {
+  try { S.voice[inst.path] = await invoke('voice_packs', { path: inst.path }); } catch { S.voice[inst.path] = []; }
+  render();
+}
 
 let restartAsked = false;
 async function offerRestart() {
